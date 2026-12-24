@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mondolino · Match replay</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#10171c;color:#f4f7f5;font:500 14px system-ui;display:grid;place-items:center;min-height:100svh}
+main{width:min(98vw,1060px, max(680px, (100svh - 190px)*1.6));padding:12px}
+header,footer,section,b{display:flex;align-items:center;gap:12px}header,footer{justify-content:space-between;flex-wrap:wrap}
+h1{font-size:23px;font-weight:850;letter-spacing:-1.3px;font-style:italic;margin:0;color:#c5fd76}
+header{margin:0 0 14px}#board{font-size:clamp(13px,2vw,17px);font-weight:650}
+b{background:#26323a;border-radius:8px;padding:6px 14px;font-size:19px;font-variant-numeric:tabular-nums}
+#clock{white-space:nowrap;text-align:right;font:600 14px ui-monospace,monospace}
+canvas{display:block;width:100%;border-radius:14px;cursor:crosshair}
+button,select{font:inherit;cursor:pointer;color:inherit;background:#253038;border:none;border-radius:8px;padding:9px}
+button:hover,select:hover{background:#394952}button:disabled{opacity:.35;cursor:default}
+#play{background:#c5fd76;color:#111b18;border-radius:50%;width:44px;height:44px;font-size:17px}
+nav{position:relative;margin:15px 7px;height:16px}
+input{position:absolute;left:-7px;width:calc(100% + 14px);margin:0;accent-color:#c5fd76;cursor:pointer}
+#sight,nav i{position:absolute;pointer-events:none;border-radius:3px}
+#sight{top:17px;width:100%;height:3px}nav i{height:8px;top:-6px;width:3px}
+footer{margin-top:22px}footer section{gap:7px}#status{font-size:12px;color:#bac8ce;width:88px}
+@media(min-width:721px){header,footer{display:grid;grid-template-columns:1fr auto 1fr}footer section:last-child{justify-content:end}}
+@media(max-width:720px){#board{order:3;width:100%;justify-content:center}footer{justify-content:center}footer section:first-child{width:100%;justify-content:center}main{padding:5px}}
+</style>
+<main>
+<header><h1>mondolino</h1><section id="board"><span></span><b></b><span></span></section><div id="clock"></div></header>
+<canvas width="1600" height="1000" aria-label="Match replay. Select a shirt to follow its view."></canvas>
+<nav><input type="range" min="0" value="0" aria-label="Match tick"><div id="sight"></div></nav>
+<footer>
+  <section><select id="shirt" aria-label="Follow player"><option value="-1">All players</option></select><span id="status"></span></section>
+  <section><button id="back" aria-label="Previous tick">−1</button><button id="play" aria-label="Play">▶</button><button id="next" aria-label="Next tick">+1</button>
+  <select id="speed" aria-label="Speed"><option>0.25×</option><option selected>1×</option><option>2×</option><option>4×</option><option>8×</option><option>16×</option></select></section>
+  <section><button id="prevGoal" aria-label="Previous goal">‹</button>Goal<button id="nextGoal" aria-label="Next goal">›</button></section>
+</footer>
+</main>
+<script>
+const {teams,names,ticks,hz,field:[X,Y,G],frames,goals} = /*MATCH*/;
+const $ = q => document.querySelector(q), canvas = $('canvas'), c = canvas.getContext('2d');
+const bytes = new DataView(Uint8Array.from(atob(frames),x=>x.charCodeAt(0)).buffer);
+const colours = ['#ff895d','#72caff'], shirts = [], slider = $('input'), choice = $('#shirt');
+let time=0, selected=-1, playing=false, last=0, poses=[];
+const clock = t => [Math.floor(t/hz/60),Math.floor(t/hz)%60].map(n=>String(n).padStart(2,'0')).join(':');
+teams.forEach((n,team)=>{
+  const label = document.querySelectorAll('#board span')[team];
+  label.textContent=names[team]; label.style.color=colours[team];
+  for(let number=1;number<=n;number++){
+    choice.add(new Option(names[team]+' #'+number, shirts.length));
+    shirts.push({number,team});
+  }
+});
+slider.max=ticks;
+for(const [t,team] of goals) $('nav').appendChild(document.createElement('i')).style.cssText='left:'+100*t/ticks+'%;background:'+colours[team];
+const offset = t=>t*(4+7*shirts.length), read = i=>bytes.getInt16(i,true)/1000;
+const sees = t=>bytes.getUint8(offset(t)+10+7*selected);
+function follow(i){
+  selected=i; choice.value=i;
+  const stops=[];
+  if(i>=0) for(let t=0;t<=ticks;t++) if(t===0 || sees(t)!==sees(t-1))
+    stops.push((sees(t)?colours[shirts[i].team]:'transparent')+' '+100*t/ticks+'%');
+  $('#sight').style.background=stops.length?'linear-gradient(to right,'+stops.map((s,j)=>s+' '+(stops[j+1]?.split(' ')[1]||'100%')).join()+')':'none';
+  draw();
+}
+function disc(x,y,r,fill,edge){
+  c.beginPath(); c.arc(x,y,r,0,Math.PI*2); c.fillStyle=fill; c.fill();
+  if(edge){c.strokeStyle=edge; c.stroke()}
+}
+function draw(){
+  const t=Math.floor(time), tick=offset(t), after=offset(Math.min(t+1,ticks));
+  const soon=goals.find(g=>g[0]>=t && g[0]<t+1), goal=soon && time>=soon[0] && soon;
+  const f=goal?0:(time-t)/((soon?.[0]??(t+1))-t);
+  const score=names.map((_,i)=>goals.filter(g=>g[0]<=time && g[1]===i).length);
+  $('b').textContent=score.join('  –  '); slider.value=t; $('#clock').textContent=clock(time)+'.'+(t%hz)+' / '+clock(ticks);
+  $('#status').textContent=selected<0?'Select a shirt':goal?'Goal':sees(t)?'Ball in view':'Out of view';
+  $('#prevGoal').disabled=!goals.some(g=>g[0]<time); $('#nextGoal').disabled=!goals.some(g=>g[0]>time);
+  function mix(i,end){return read(tick+i)*(1-f)+(end??read(after+i))*f}
+  const ball=goal?.[2]||[mix(0,soon?.[2][0]),mix(2,soon?.[2][1])];
+  poses=goal?.[3]||shirts.map((_,i)=>{
+    const p=4+i*7, dest=soon?.[3][i], a=read(tick+p+4)/10, d=(dest?.[2]??read(after+p+4)/10)-a;
+    return [mix(p,dest?.[0]),mix(p+2,dest?.[1]),a+f*Math.atan2(Math.sin(d),Math.cos(d))];
+  });
+  c.setTransform(40,0,0,-40,800,500); c.lineWidth=.06;
+  c.fillStyle='#104c40'; c.fillRect(-20,-12.5,40,25);
+  for(let i=0;i<12;i++){c.fillStyle=i%2?'#227756':'#267f5c'; c.fillRect(-X+i*3,-Y,3,2*Y)}
+  const line='#c6efd5bd';
+  c.strokeStyle=line; c.strokeRect(-X,-Y,2*X,2*Y); c.strokeRect(0,-Y,0,2*Y);
+  disc(0,0,3,'transparent',line); disc(0,0,.11,line);
+  for(const side of [-1,1]){
+    c.save(); c.scale(side,1); c.strokeRect(X,-G,1.2,2*G); c.strokeRect(X*2/3,-5,X/3,10);
+    c.fillStyle='#d7ffec55';
+    for(let j=0;j<6;j++) c.fillRect(X+j*.2,-G,.025,2*G);
+    for(let j=-G;j<G;j+=.2) c.fillRect(X,j,1.2,.025);
+    for(const y of [-G,G]) disc(X,y,.12,'white');
+    c.restore();
+  }
+  if(selected>=0){
+    const [x,y,a]=poses[selected];
+    c.save(); c.beginPath(); c.rect(-X,-Y,2*X,2*Y); c.clip();
+    c.beginPath(); c.moveTo(x,y); c.arc(x,y,45,a-Math.PI/4,a+Math.PI/4); c.closePath();
+    c.fillStyle=colours[shirts[selected].team]+'50'; c.fill(); c.strokeStyle='#ffffff9c'; c.stroke(); c.restore();
+  }
+  poses.forEach(([x,y,a],i)=>{
+    const {number,team}=shirts[i], colour=colours[team];
+    c.save(); c.translate(x,y); c.scale(1,-1);
+    disc(0,.08,.49,'#00241977'); if(selected===i) disc(0,0,.7,'transparent','white');
+    c.save(); c.rotate(-a); c.beginPath(); c.moveTo(.38,-.2); c.lineTo(.76,0); c.lineTo(.38,.2);
+    c.fillStyle='white'; c.fill(); c.restore();
+    disc(0,0,.46,colour,'#fffc'); c.fillStyle='#12212b'; c.font='800 .52px system-ui'; c.textAlign='center'; c.fillText(number,0,.18);
+    c.restore();
+  });
+  disc(ball[0],ball[1]-.06,.245,'#0a3028aa'); disc(...ball,.225,'white','#102f2a');
+  if(goal || time===ticks){
+    c.setTransform(1,0,0,1,0,0); c.font='bold 30px system-ui'; c.textAlign='center';
+    c.fillStyle='#0d1c22ee'; c.fillRect(610,0,380,56); c.fillStyle='white';
+    c.fillText(goal?'GOAL  ·  '+names[goal[1]]:'FULL TIME',800,38);
+  }
+}
+function play(on){
+  playing=on; last=performance.now();
+  $('#play').textContent=on?'Ⅱ':'▶'; $('#play').setAttribute('aria-label',on?'Pause':'Play');
+  if(on && time===ticks) time=0;
+}
+function seek(t){play(false); time=Math.max(0,Math.min(ticks,t)); draw()}
+function animate(now){
+  if(playing && now>last){
+    const target=Math.min(ticks,time+(now-last)*hz*parseFloat($('#speed').value)/1000);
+    const hit=goals.find(g=>g[0]>time && g[0]<=target);
+    time=hit?hit[0]:target; last=now+(hit?850:0);
+    if(time===ticks) play(false);
+    draw();
+  }
+  requestAnimationFrame(animate);
+}
+canvas.onclick=e=>{
+  const r=canvas.getBoundingClientRect(), x=(e.clientX-r.left)*40/r.width-20, y=12.5-(e.clientY-r.top)*25/r.height;
+  const i=poses.findIndex(([u,v])=>Math.hypot(u-x,v-y)<.9);
+  follow(i===selected?-1:i);
+};
+choice.onchange=()=>follow(+choice.value); slider.oninput=()=>seek(+slider.value);
+$('#back').onclick=()=>seek(Math.ceil(time)-1); $('#next').onclick=()=>seek(Math.floor(time)+1);
+$('#prevGoal').onclick=()=>seek(goals.slice().reverse().find(g=>g[0]<time)[0]);
+$('#nextGoal').onclick=()=>seek(goals.find(g=>g[0]>time)[0]);
+$('#play').onclick=()=>play(!playing);
+draw(); requestAnimationFrame(animate);
+</script>
+</html>
