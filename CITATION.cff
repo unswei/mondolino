@@ -1,0 +1,12 @@
+cff-version: 1.2.0
+message: "If you use Mondolino in research, please cite the software and report the commit you ran."
+title: "Mondolino: A tiny soccer simulator for multi-agent research"
+type: software
+authors:
+  - given-names: Oliver
+    family-names: Obst
+keywords:
+  - soccer
+  - multi-agent systems
+  - partial observability
+  - reinforcement learning

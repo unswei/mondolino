@@ -14,9 +14,9 @@ def chase(view):
 
 
 def support(view):
-    """Leave space when a visible teammate is nearer the ball."""
+    """In open play, leave space when a visible teammate is nearer the ball."""
     ball = view.ball
-    if ball is not None:
+    if ball is not None and view.play_mode == "play":
         for team, _, mate in view.players:
             if team == view.team and abs(ball - mate) < abs(ball):
                 return chase(view)[0], 0, 0

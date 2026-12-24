@@ -9,7 +9,7 @@ from tempfile import TemporaryDirectory
 
 from demo import encode, play
 from example import chase, support
-from mondolino import HZ, X, Y, Match
+from mondolino import HZ, RESTART_TICKS, X, Y, ZONE, Match
 from players import start_players
 
 IDLE = (0, 0, 0)
@@ -18,6 +18,13 @@ IDLE = (0, 0, 0)
 def game(teams=(1, 1), seconds=600):
     m = Match(teams, seconds)
     m.reset(7)
+    return m
+
+
+def open_play():
+    m = game()
+    for _ in range(RESTART_TICKS):
+        m.step([IDLE]*2)
     return m
 
 
@@ -49,7 +56,7 @@ class FootballTests(unittest.TestCase):
         self.assertEqual(m.step([(2, 2, -1)]*2), game().step([(1, 1, 0)]*2))
 
     def test_opposing_kicks_cancel(self):
-        m = game()
+        m = open_play()
         for p, side in zip(m.players, (1, -1)):
             p.pos, p.face = -.8*side, side
         m.step([(0, 0, 1)]*2)
@@ -97,7 +104,7 @@ class FootballTests(unittest.TestCase):
 
     def test_mirrored_contest(self):
         def contest(sign):
-            m = game()
+            m = open_play()
             m.ball_v = sign * (1+.5j)
             for p, x in zip(m.players, (-1, 1)):
                 p.face = -sign*x
@@ -117,6 +124,8 @@ class FootballTests(unittest.TestCase):
             self.assertAlmostEqual(goal.at, i + .2*HZ/14)
             self.assertEqual(done, i == 1)
             self.assertEqual(views[0].kickoff, not done)
+            if not done:
+                self.assertEqual(views[0].play_mode, "kick_off_right")
             self.assertEqual(m.ball, goal.ball if done else 0)
         self.assertEqual(m.score, (1, 1))
         with self.assertRaises(RuntimeError):
@@ -139,12 +148,17 @@ class FootballTests(unittest.TestCase):
             frames = base64.b64decode(data["frames"])
             rows = iter(map(json.loads, trace.read_text().splitlines()))
             header = next(rows)
+            self.assertEqual(header["version"], 2)
+            self.assertEqual((header["zone"], header["restart_ticks"]), (ZONE, 10*HZ))
             views = m.reset(header["seed"])
-            events, lost = [], set()
+            events, lost, modes = [], set(), []
             self.assertTrue(all(v.ball is not None for v in views))
             for t in range(m.ticks + 1):
                 lost.update(i for i, v in enumerate(views) if v.ball is None)
                 row = next(rows)
+                if not modes or modes[-1][1] != m.play_mode:
+                    modes.append([t, m.play_mode])
+                self.assertTrue(all(v.play_mode == m.play_mode for v in views))
                 self.assertEqual(row["views"], json.loads(encode(views)))
                 self.assertEqual(row["poses"], json.loads(encode(m.poses())))
                 self.assertEqual(complex(*row["ball_v"]), m.ball_v)
@@ -158,6 +172,8 @@ class FootballTests(unittest.TestCase):
                     self.assertEqual(row["goal"], json.loads(encode(goal)))
                     self.assertEqual(row["done"], done)
             self.assertTrue(events)
+            self.assertEqual(data["modes"], modes)
+            self.assertTrue(any(mode.startswith("kick_in") for _, mode in modes))
             self.assertEqual(lost, {0, 1})
             self.assertEqual(events, [(g[0], g[1]) for g in data["goals"]])
             self.assertTrue(row["done"])

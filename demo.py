@@ -8,7 +8,7 @@ from pathlib import Path
 from struct import pack
 
 from example import chase, support
-from mondolino import GOAL, HZ, X, Y, Goal, Match, View
+from mondolino import GOAL, HZ, RESTART_TICKS, X, Y, ZONE, Goal, Match, View
 
 
 def encode(obj):
@@ -17,9 +17,9 @@ def encode(obj):
 
 def play(game, decide, seed=7, replay="match.html", trace=None, names=("Chasers", "Support")):
     views = game.reset(seed)
-    info = dict(version=1, seed=seed, teams=game.teams, names=names, ticks=game.ticks,
-                hz=HZ, field=(X, Y, GOAL), fields=View._fields)
-    frames, goals = bytearray(), []
+    info = dict(version=2, seed=seed, teams=game.teams, names=names, ticks=game.ticks,
+                hz=HZ, field=(X, Y, GOAL), fields=View._fields, zone=ZONE, restart_ticks=RESTART_TICKS)
+    frames, goals, modes = bytearray(), [], []
     with open(trace, "w", encoding="utf8") if trace else nullcontext() as log:
         if log:
             print(encode(dict(info, goal_fields=Goal._fields)), file=log)
@@ -29,6 +29,8 @@ def play(game, decide, seed=7, replay="match.html", trace=None, names=("Chasers"
             if log:
                 record = dict(views=views, ball=game.ball, ball_v=game.ball_v, poses=poses)
             if replay:
+                if not modes or modes[-1][1] != game.play_mode:
+                    modes.append((game.tick, game.play_mode))
                 frames.extend(pack("<hh", round(game.ball.real*1000), round(game.ball.imag*1000)))
                 for (x, y, a), view in zip(poses, views):
                     frames.extend(pack("<hhh?", round(x*1000), round(y*1000), round(a*10000),
@@ -50,7 +52,7 @@ def play(game, decide, seed=7, replay="match.html", trace=None, names=("Chasers"
             views = following
     if replay:
         template = Path(__file__).with_name("replay.html").read_text(encoding="utf8")
-        data = encode(dict(info, goals=goals, frames=base64.b64encode(frames).decode()))
+        data = encode(dict(info, modes=modes, goals=goals, frames=base64.b64encode(frames).decode()))
         Path(replay).write_text(template.replace("/*MATCH*/", data.replace("<", "\\u003c")), encoding="utf8")
     return game.score
 

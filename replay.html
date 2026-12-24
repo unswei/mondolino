@@ -34,7 +34,7 @@ footer{margin-top:22px}footer section{gap:7px}#status{font-size:12px;color:#bac8
 </footer>
 </main>
 <script>
-const {teams,names,ticks,hz,field:[X,Y,G],frames,goals} = /*MATCH*/;
+const {teams,names,ticks,hz,field:[X,Y,G],zone,restart_ticks,modes,frames,goals} = /*MATCH*/;
 const $ = q => document.querySelector(q), canvas = $('canvas'), c = canvas.getContext('2d');
 const bytes = new DataView(Uint8Array.from(atob(frames),x=>x.charCodeAt(0)).buffer);
 const colours = ['#ff895d','#72caff'], shirts = [], slider = $('input'), choice = $('#shirt');
@@ -49,6 +49,8 @@ teams.forEach((n,team)=>{
   }
 });
 slider.max=ticks;
+const modeAt = Array(ticks+1);
+modes.forEach((entry,i)=>modeAt.fill(entry,entry[0],modes[i+1]?.[0]));
 for(const [t,team] of goals) $('nav').appendChild(document.createElement('i')).style.cssText='left:'+100*t/ticks+'%;background:'+colours[team];
 const offset = t=>t*(4+7*shirts.length), read = i=>bytes.getInt16(i,true)/1000;
 const sees = t=>bytes.getUint8(offset(t)+10+7*selected);
@@ -68,6 +70,9 @@ function draw(){
   const t=Math.floor(time), tick=offset(t), after=offset(Math.min(t+1,ticks));
   const soon=goals.find(g=>g[0]>=t && g[0]<t+1), goal=soon && time>=soon[0] && soon;
   const f=goal?0:(time-t)/((soon?.[0]??(t+1))-t);
+  const [since,mode]=modeAt[t], change=modeAt[t]!==modeAt[t+1];
+  const restart=mode!=='play' && time<ticks && !(change && f>0 && t+1<since+restart_ticks);
+  const team=Number(mode.endsWith('right'));
   const score=names.map((_,i)=>goals.filter(g=>g[0]<=time && g[1]===i).length);
   $('b').textContent=score.join('  –  '); slider.value=t; $('#clock').textContent=clock(time)+'.'+(t%hz)+' / '+clock(ticks);
   $('#status').textContent=selected<0?'Select a shirt':goal?'Goal':sees(t)?'Ball in view':'Out of view';
@@ -76,6 +81,9 @@ function draw(){
   const ball=goal?.[2]||[mix(0,soon?.[2][0]),mix(2,soon?.[2][1])];
   poses=goal?.[3]||shirts.map((_,i)=>{
     const p=4+i*7, dest=soon?.[3][i], a=read(tick+p+4)/10, d=(dest?.[2]??read(after+p+4)/10)-a;
+    // A referee can relocate a player further than one tick's travel.
+    if(change && !soon && Math.hypot(read(tick+p)-read(after+p),read(tick+p+2)-read(after+p+2))>.51)
+      return [read(tick+p),read(tick+p+2),a];
     return [mix(p,dest?.[0]),mix(p+2,dest?.[1]),a+f*Math.atan2(Math.sin(d),Math.cos(d))];
   });
   c.setTransform(40,0,0,-40,800,500); c.lineWidth=.06;
@@ -83,7 +91,7 @@ function draw(){
   for(let i=0;i<12;i++){c.fillStyle=i%2?'#227756':'#267f5c'; c.fillRect(-X+i*3,-Y,3,2*Y)}
   const line='#c6efd5bd';
   c.strokeStyle=line; c.strokeRect(-X,-Y,2*X,2*Y); c.strokeRect(0,-Y,0,2*Y);
-  disc(0,0,3,'transparent',line); disc(0,0,.11,line);
+  disc(0,0,zone,'transparent',line); disc(0,0,.11,line);
   for(const side of [-1,1]){
     c.save(); c.scale(side,1); c.strokeRect(X,-G,1.2,2*G); c.strokeRect(X*2/3,-5,X/3,10);
     c.fillStyle='#d7ffec55';
@@ -91,6 +99,10 @@ function draw(){
     for(let j=-G;j<G;j+=.2) c.fillRect(X,j,1.2,.025);
     for(const y of [-G,G]) disc(X,y,.12,'white');
     c.restore();
+  }
+  if(restart){
+    c.save(); c.setLineDash([.28,.16]); c.lineWidth=.1;
+    disc(...ball,zone,colours[team]+'38',colours[team]); c.restore();
   }
   if(selected>=0){
     const [x,y,a]=poses[selected];
@@ -108,10 +120,12 @@ function draw(){
     c.restore();
   });
   disc(ball[0],ball[1]-.06,.245,'#0a3028aa'); disc(...ball,.225,'white','#102f2a');
-  if(goal || time===ticks){
+  if(goal || time===ticks || restart){
     c.setTransform(1,0,0,1,0,0); c.font='bold 30px system-ui'; c.textAlign='center';
-    c.fillStyle='#0d1c22ee'; c.fillRect(610,0,380,56); c.fillStyle='white';
-    c.fillText(goal?'GOAL  ·  '+names[goal[1]]:'FULL TIME',800,38);
+    const y=restart && ball[1]>0?944:0, left=((restart_ticks+since-t)/hz).toFixed(1);
+    const label=(mode.startsWith('kick_off')?'KICK-OFF':'KICK-IN')+'  ·  '+names[team]+'  ·  '+left+' s';
+    c.fillStyle='#0d1c22ee'; c.fillRect(540,y,520,56); c.fillStyle=restart?colours[team]:'white';
+    c.fillText(goal?'GOAL  ·  '+names[goal[1]]:restart?label:'FULL TIME',800,y+38,490);
   }
 }
 function play(on){
