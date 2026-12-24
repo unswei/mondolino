@@ -78,4 +78,4 @@ A ten-minute match took **0.40 s for 3 v 3** and **1.83 s for 11 v 11** on an Ap
 - [Read the rules](docs/guide.md#what-a-player-sees) or jump straight to [restarts](mondolino.py#L99-L125), [vision](mondolino.py#L127-L139), [actions](mondolino.py#L144-L191) and [contacts](mondolino.py#L193-L256).
 - [Record and replay an experiment](docs/research.md#record-a-match) from the actions alone.
 
-Inspired by [RoboCup Soccer Simulation](https://rcsoccersim.github.io/). If you use Mondolino in research, please [cite the software](CITATION.cff) and include the commit and seeds.
+Inspired by [RoboCup Soccer Simulation](https://rcsoccersim.github.io/). Mondolino is available under the [MIT licence](LICENSE). If you use it in research, please [cite the software](CITATION.cff) and include the commit and seeds.
